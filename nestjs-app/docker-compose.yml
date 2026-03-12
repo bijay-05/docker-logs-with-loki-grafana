@@ -1,0 +1,69 @@
+volumes:
+  database_volume_data:
+    name: "db-data"
+
+networks:
+  prod_net:
+    name: test-app-network
+
+services:
+  test_postgres_db:
+    container_name: "test_db_container"
+    image: "postgres:16-bookworm"
+    environment:
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "root"
+      POSTGRES_DB: "testdb"
+    ports:
+      - "5439:5432"
+    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
+    stop_grace_period: "3s"
+    volumes:
+      - ./db-data:/var/lib/postgresql/data
+    networks:
+      - prod_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d testdb"]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+
+  test_nest_api:
+    container_name: "test_api_container"
+    image: test-nest-api:v1
+    ports:
+      - 3001:3001
+    env_file:
+      - ./.env
+    networks:
+      - prod_net
+    depends_on:
+      # fluentd:
+      #   condition: service_started
+      test_postgres_db:
+        condition: service_healthy
+    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
+    logging:
+      driver: "loki"
+      options:
+        loki-url: "http://localhost:3100/loki/api/v1/push"
+        loki-tenant-id: "tenant1" ## needed for monolith mode
+
+
+      # driver: "fluentd"
+      # options:
+      #   fluentd-address: 192.168.86.179:24224
+      #   tag: "apiservice"
+
+  # fluentd:
+  #   container_name: "collector_container"
+  #   image: fluent/fluentd:latest
+  #   # image: fluent/fluentd:edge-debian
+  #   ports:
+  #     - 24224:24224
+  #   volumes:
+  #     - ./fluentd.conf:/fluentd/etc/fluentd.conf
+  #     # - ./logs:/fluentd/log
+  #   environment:
+  #     - "FLUENTD_CONF=fluentd.conf"
